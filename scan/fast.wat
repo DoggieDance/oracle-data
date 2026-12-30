@@ -1,0 +1,33 @@
+(module
+  (memory (export "m") 1)
+  ;; out[i] = lead[i*32 .. +32] (i8) . q[0..32] (i16)
+  (func (export "lead") (param $a i32) (param $q i32) (param $n i32) (param $o i32)
+    (local $q0 v128) (local $q1 v128) (local $q2 v128) (local $q3 v128) (local $s v128) (local $e i32)
+    (local.set $q0 (v128.load (local.get $q))) (local.set $q1 (v128.load offset=16 (local.get $q)))
+    (local.set $q2 (v128.load offset=32 (local.get $q))) (local.set $q3 (v128.load offset=48 (local.get $q)))
+    (local.set $e (i32.add (local.get $o) (i32.shl (local.get $n) (i32.const 2))))
+    (block $done (loop $row
+      (br_if $done (i32.ge_u (local.get $o) (local.get $e)))
+      (local.set $s (i32x4.add
+        (i32x4.add (i32x4.dot_i16x8_s (v128.load8x8_s (local.get $a)) (local.get $q0)) (i32x4.dot_i16x8_s (v128.load8x8_s offset=8 (local.get $a)) (local.get $q1)))
+        (i32x4.add (i32x4.dot_i16x8_s (v128.load8x8_s offset=16 (local.get $a)) (local.get $q2)) (i32x4.dot_i16x8_s (v128.load8x8_s offset=24 (local.get $a)) (local.get $q3)))))
+      (local.set $s (i32x4.add (local.get $s) (i8x16.shuffle 8 9 10 11 12 13 14 15 0 1 2 3 4 5 6 7 (local.get $s) (local.get $s))))
+      (i32.store (local.get $o) (i32.add (i32x4.extract_lane 0 (local.get $s)) (i32x4.extract_lane 1 (local.get $s))))
+      (local.set $a (i32.add (local.get $a) (i32.const 32))) (local.set $o (i32.add (local.get $o) (i32.const 4)))
+      (br $row))))
+  ;; out[i] = P[i*dim ..] . f   (f32, dim a multiple of 8)
+  (func (export "proj") (param $p i32) (param $f i32) (param $dim i32) (param $n i32) (param $o i32)
+    (local $s v128) (local $t v128) (local $g i32) (local $ge i32) (local $e i32)
+    (local.set $e (i32.add (local.get $o) (i32.shl (local.get $n) (i32.const 2)))) (local.set $ge (i32.add (local.get $f) (i32.shl (local.get $dim) (i32.const 2))))
+    (block $done (loop $row
+      (br_if $done (i32.ge_u (local.get $o) (local.get $e)))
+      (local.set $s (f32x4.splat (f32.const 0))) (local.set $t (f32x4.splat (f32.const 0))) (local.set $g (local.get $f))
+      (loop $col
+        (local.set $s (f32x4.add (local.get $s) (f32x4.mul (v128.load (local.get $p)) (v128.load (local.get $g)))))
+        (local.set $t (f32x4.add (local.get $t) (f32x4.mul (v128.load offset=16 (local.get $p)) (v128.load offset=16 (local.get $g)))))
+        (local.set $p (i32.add (local.get $p) (i32.const 32))) (local.set $g (i32.add (local.get $g) (i32.const 32)))
+        (br_if $col (i32.lt_u (local.get $g) (local.get $ge))))
+      (local.set $s (f32x4.add (local.get $s) (local.get $t)))
+      (f32.store (local.get $o) (f32.add (f32.add (f32x4.extract_lane 0 (local.get $s)) (f32x4.extract_lane 1 (local.get $s))) (f32.add (f32x4.extract_lane 2 (local.get $s)) (f32x4.extract_lane 3 (local.get $s)))))
+      (local.set $o (i32.add (local.get $o) (i32.const 4)))
+      (br $row)))))

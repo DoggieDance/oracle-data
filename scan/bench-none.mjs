@@ -1,0 +1,19 @@
+// What does it make of a view without a readable card: bare tables, playmats, a card lying face down?
+// [MORE=30] node scan/bench-none.mjs [views of each kind]      playmats are tried as well once there are pictures (bench-pile.mjs fetches some)
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
+import sharp from 'sharp'; import { loadBin } from './format.mjs'; import { BACK, imageUrl } from './catalog.mjs';
+const require = createRequire(import.meta.url), E = require('./core.js'), S = require('./scene.js'), HERE = path.dirname(fileURLToPath(import.meta.url)), OUT = path.join(HERE, '..', 'public', 'scan'), PICS = ['scan/normal', 'pile'].map(d => path.join(HERE, '..', 'cache', d)).find(d => fs.existsSync(d)) || 'none', N = +process.argv[2] || 200;
+// when the app believes what it sees: SCAN in ORACLE's index.html
+const believes = r => !r.back && (r.s >= 0.88 || (r.s >= 0.76 && r.gap >= 0.16 && r.edge >= 0.4));
+const pic = async (buf, cut) => { let s = sharp(buf); if (cut) s = s.extract(cut); const { data, info } = await s.ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { w: info.width, h: info.height, d: data }; };
+if (isMainThread) {
+  const back = Buffer.from(await (await fetch(imageUrl(BACK, 0, 'normal'), { headers: { 'User-Agent': 'card-scan/1.0' } })).arrayBuffer()), mats = fs.existsSync(PICS) ? fs.readdirSync(PICS).slice(0, 400) : [], kinds = ['plain table', 'dark table', 'wooden table'].concat(mats.length ? ['playmat'] : [], 'face down', 'face down, dark table'), T = Math.min(12, os.cpus().length - 3), rows = [];
+  await Promise.all(Array.from({ length: T }, (_, t) => new Promise((res, rej) => { const w = new Worker(fileURLToPath(import.meta.url), { workerData: { t, T, back, mats, kinds }, argv: process.argv.slice(2) }); w.on('message', m => rows.push(m)); w.on('error', rej); w.on('exit', res); })));
+  for (const k of kinds) { const l = rows.filter(r => r.kind === k), f = l.filter(believes); console.log(k.padEnd(22), l.length, 'views, taken for a card:', f.length, f.slice(0, 4).map(r => `${r.name} ${r.s.toFixed(2)}`).join(', '), ' highest score', Math.max(...l.map(r => r.back ? 0 : r.s)).toFixed(2), /^face/.test(k) ? ' known as a back: ' + l.filter(r => r.back).length : ''); }
+} else {
+  const { t, T, back, mats, kinds } = workerData, db = loadBin(fs.readFileSync(path.join(OUT, JSON.parse(fs.readFileSync(path.join(OUT, 'meta.json'))).file))), card = await pic(Buffer.from(back)), W = 216, H = 300, gw = 150, gh = gw / E.ASPECT, g = [[(W - gw) / 2, (H - gh) / 2], [(W + gw) / 2, (H - gh) / 2], [(W + gw) / 2, (H + gh) / 2], [(W - gw) / 2, (H + gh) / 2]]; let n = 0;
+  for (const kind of kinds) for (let i = 0; i < N; i++) { if (n++ % T !== t) continue; const seed = kinds.indexOf(kind) * 100003 + i * 7919 + 5, h = k => { const v = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); }, o = { w: W, h: H, guide: g, k: 1, sleeve: 0, empty: !/^face/.test(kind), mode: kind === 'playmat' ? 2 : 0 };
+    if (/dark/.test(kind)) o.flat = [1, 2, 3].map(j => 6 + h(0) * 26 + h(j) * 8); if (/wood/.test(kind)) o.flat = [110 + h(1) * 70, 70 + h(2) * 45, 40 + h(3) * 30];
+    const mat = kind === 'playmat' ? await pic(path.join(PICS, mats[(i * 31 + 7) % mats.length]), { left: 45, top: 90, width: 400, height: 270 }) : null, r = E.read(S.scene(card, mat, seed, o).img, g, db.model, db.index, { refine: 1, more: +process.env.MORE || 0 }), name = db.name(r.m[0].i), alt = r.m.find(x => db.name(x.i) !== name);
+    parentPort.postMessage({ kind, name, s: r.s, gap: alt ? r.s - alt.s : 1, edge: r.edge, back: db.prints(r.m[0].i)[0].id === BACK }); }
+}

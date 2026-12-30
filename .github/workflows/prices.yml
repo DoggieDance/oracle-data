@@ -37,6 +37,16 @@ jobs:
         run: scripts/fetch-site.sh
       - name: Fetch today's TCGplayer prices and update history
         run: node sync.mjs action ${{ inputs.force && '--force' || '' }}
+      - name: Card Kingdom prices and buylist
+        continue-on-error: true     # keeps yesterday's file
+        run: node cardkingdom.mjs
+      - name: New cards for the scanner
+        continue-on-error: true     # keeps the published file
+        timeout-minutes: 20
+        run: |
+          npm ci --no-audit --no-fund
+          if [ ! -f public/scan/meta.json ]; then mkdir -p public/scan; gh release download scan-seed --dir public/scan --clobber; fi
+          node scan/build.mjs
       - name: Archive the raw day (Release asset — kept forever, outside git)
         run: |
           shopt -s nullglob
@@ -46,11 +56,15 @@ jobs:
             gh release upload "$tag" "$f" --clobber
           done
       - name: Publish
+        id: publish
         run: |
           if [ ! -f public/prices/meta.json ]; then echo "no price history published yet"; exit 0; fi
           latest=$(node -p "require('./public/prices/meta.json').latest")
           scripts/publish-site.sh "Prices through $latest"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
+        if: steps.publish.outputs.ready == 'true'
         with: { path: public }
       - id: deployment
+        if: steps.publish.outputs.ready == 'true'
         uses: actions/deploy-pages@v4

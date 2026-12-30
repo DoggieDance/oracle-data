@@ -4,6 +4,7 @@
 # growing every day. Old snapshots become unreachable and GitHub garbage-collects them.
 set -euo pipefail
 msg="${1:-Update data}"
+if [ ! -f public/prices/meta.json ]; then echo "refusing to publish: no price history in public/" >&2; exit 1; fi
 cd public
 rm -rf .git
 git init -q -b site

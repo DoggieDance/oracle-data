@@ -1,0 +1,6 @@
+import fs from 'node:fs'; import { looks } from './catalog.mjs'; import { createRequire } from 'node:module'; import { writeBin, quantize, saveModel } from './format.mjs';
+const E = createRequire(import.meta.url)('./core.js'), o = 'cache/scan/';
+const dims = +process.argv[2] || 128, P = new Float32Array(new Uint8Array(fs.readFileSync(o + 'P.f32')).buffer).slice(0, dims * E.DIM), mean = new Float32Array(new Uint8Array(fs.readFileSync(o + 'mean.f32')).buffer);
+const L = new Map((await looks()).map(l => [`${l.rep.id}-${l.rep.face}.jpg`, l])); const all = JSON.parse(fs.readFileSync(o + 'files.json')), keep = all.map((f, i) => i).filter(i => L.has(all[i])), files = keep.map(i => all[i]), F = new Float32Array(new Uint8Array(fs.readFileSync(o + 'clean.f32')).buffer), model = { dims, mean, P }, V = new Float32Array(files.length * dims);
+for (let i = 0; i < files.length; i++) V.set(E.project(model, F.subarray(keep[i] * E.DIM, (keep[i] + 1) * E.DIM)), i * dims);
+const { vecs, scale } = quantize(V, dims); fs.writeFileSync(o + 'look.bin', writeBin({ model, vecs, scale, looks: files.map(f => ({ name: L.get(f).rep.name, prints: L.get(f).prints })), date: '2026-12-29' })); saveModel('scan/model.bin', model, scale, fs); console.log('look.bin', fs.statSync(o + 'look.bin').size, 'scale', scale);

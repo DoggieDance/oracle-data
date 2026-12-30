@@ -4,7 +4,7 @@ Self-updating data for [ORACLE](https://doggiedance.github.io/ORACLE/). It's pub
 
 | Workflow | When | What |
 |---|---|---|
-| `prices.yml` | daily, 23:17 UTC | Pulls the day's TCGplayer prices from [TCGCSV](https://tcgcsv.com), adds them to the price history, recomputes Price Watch movers, archives the raw day as a Release asset, and deploys. |
+| `prices.yml` | daily, 23:17 UTC | Pulls the day's TCGplayer prices from [TCGCSV](https://tcgcsv.com), adds them to the price history, recomputes Price Watch movers, archives the raw day as a Release asset, then updates Card Kingdom prices and the card scanner's file, and deploys. |
 | `wire.yml` | every 3 h | Rebuilds the news Wire from public MTG news RSS feeds (EDHREC, MTGGoldfish, Card Kingdom, SCG, Draftsim and others) and deploys. |
 | `keepalive.yml` | monthly | Touches `main` so GitHub doesn't pause the schedules after 60 quiet days. |
 
@@ -16,6 +16,9 @@ prices/meta.json           { latest, dates[], src[] (t=TCGCSV m=MTGJSON s=Scryfa
 prices/latest/<pid%256>.json   { d, p: { pid: [nMarket,nLow,nMid,nDirectLow, fMarket,fLow,fMid,fDirectLow] } }  (cents)
 prices/hist/<pid%1024>.json    { pid: { n: [startIndex, ...cents], f: [...] } }   aligned to meta.dates, 0 = no data
 prices/movers.json         biggest 7-day drops/climbs, singles and sealed, noise-filtered
+ck/<first 2 hex of Scryfall id>.json   { d, p: { id: { n|f|e: [sell, buys at, wanted, in stock, url] } } }   Card Kingdom, cents
+scan/meta.json             { file, size, date, count }   which scanner file is current
+scan/cards-<date>-<hash>.bin  a 128-number fingerprint of every paper card look, for the camera scanner
 ```
 
 `pid` is the TCGplayer product id, which Scryfall exposes as `card.tcgplayer_id`. History has daily points for the last 90 days and one point per fixed 7-day bucket before that.
@@ -53,3 +56,32 @@ the "Your decks" wait/buy list, the Shop chips and the card-detail note. A failu
 The latest shards also carry `t: {pid: [normal m30, normal usual, foil m30, foil usual]}` — the median of days 8–30 and the
 weekly-sampled median of days 31–365 — so ORACLE can read a whole deck's buy/wait state from the small shards.
 Movers carry `g: 1` when the move was already under way before this week (steady), `0` for a one-week spike/crash.
+
+## Card scanner (`scan/`)
+
+ORACLE recognizes a card from the camera entirely on the device. `scan/core.js` is the recognizer; ORACLE carries an identical copy
+(`<script id="card-eye">`), so **change both together**. Its two hot loops are WebAssembly, written in `scan/fast.wat`.
+`scan/model.bin` is the trained projection the fingerprints are made with.
+
+`scan/build.mjs` runs daily: it reads Scryfall's bulk file, downloads a small picture of every printing it has not seen, and publishes a
+new file when there are 120 or more of them, or any at all after 6 days, so phones don't download 12 MB every day. Printings that share an
+illustration share a fingerprint only if their pictures really match. The first file came from the `scan-seed` release;
+`node scan/build.mjs --anew` makes one from nothing (107,000 pictures, about ten minutes).
+The ordinary card back is in the file as a card of its own (`BACK` in `catalog.mjs`), so ORACLE can say that a card lies face down.
+
+`findAll` reads a photo with any number of cards: it finds one card, then looks for its neighbors where a binder page or a table would have
+them, and works out rows and columns. It returns the cards in reading order, the outlines it could not read (`unread`) and the pages
+(`pages`: which card or empty pocket is where). `scan/binder.js` draws the made-up photos the test uses.
+
+```
+node scan/bench.mjs 1200 0.6 1     # one card: simulated camera shots, sleeve on. args: count, roughness, sleeve
+node scan/bench-print.mjs 600 0.7  # is the exact printing right?
+node scan/bench-none.mjs 200       # bare tables, playmats, cards lying face down: nothing may be taken for a card
+MORE=30 node scan/bench-pile.mjs 200  # the top card of a pile (fetches 160 pictures once); MORE: extra outlines to try, as ORACLE does
+node scan/bench-binder.mjs 10      # whole binder pages in one photo: straight, by hand, slanted, sideways, empty pockets, sleeves, glare, tables
+node scan/read-photos.mjs <photos> # reads real photos the way ORACLE does; DRAW=folder draws what was found
+```
+
+`bench.mjs` needs the research pictures (`scan/fetch-images.mjs`, about 1 GB in `cache/`), `bench-print.mjs` and `bench-binder.mjs` the ones
+`bench-pile.mjs` fetches. Retraining: `features.mjs`, `train.py`, `build-research.mjs`.
+A retrained model makes every published fingerprint invalid: raise the version in `core.js` and rebuild everything.
