@@ -47,6 +47,10 @@ jobs:
           npm ci --no-audit --no-fund
           if [ ! -f public/scan/meta.json ]; then mkdir -p public/scan; gh release download scan-seed --dir public/scan --clobber; fi
           node scan/build.mjs
+      - name: Data for the deck suggestions
+        continue-on-error: true     # keeps the published data
+        timeout-minutes: 10
+        run: node suggest/build.mjs
       - name: Archive the raw day (Release asset — kept forever, outside git)
         run: |
           shopt -s nullglob
@@ -68,3 +72,6 @@ jobs:
       - id: deployment
         if: steps.publish.outputs.ready == 'true'
         uses: actions/deploy-pages@v4
+      # Everything is published by now. A refresh that fails once is no trouble, but nobody would notice if it never worked again: this makes GitHub send a mail
+      - name: Were the deck suggestions renewed in the last three weeks?
+        run: node suggest/build.mjs --age

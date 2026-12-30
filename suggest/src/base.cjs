@@ -1,0 +1,8 @@
+// Cards in the shape the app expects (as Scryfall sends them), and who can be a commander.
+const fs = require('fs'), path = require('path'); const db = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'cache', 'db.json'), 'utf8'));
+const cards = db.cards, tags = db.tags; const at = new Map(cards.map((c, i) => [c.id, i])), byName = new Map(); cards.forEach((c, i) => { byName.set(c.n.toLowerCase(), i); if (c.f) byName.set(c.f[0].n.toLowerCase(), i); });
+const full = c => ({ oracle_id: c.id, id: c.sl, name: c.n, type_line: c.t, oracle_text: c.f && ['transform', 'modal_dfc', 'split', 'flip', 'adventure', 'meld'].includes(c.y) && c.f.length ? undefined : c.o, mana_cost: c.m, cmc: c.v, power: c.p, toughness: c.q, loyalty: c.l, colors: c.c, color_identity: c.i, keywords: c.k, edhrec_rank: c.r, layout: c.y, set: c.s, set_type: c.st, produced_mana: c.g, legalities: { commander: 'legal' }, prices: {}, card_faces: c.f ? c.f.map(x => ({ name: x.n, type_line: x.t, oracle_text: x.o, mana_cost: x.m, power: x.p, toughness: x.q, colors: x.c })) : undefined });
+const front = c => c.f ? (c.f[0].t || c.t) : c.t;
+const canLead = c => { const t = front(c), o = (c.f && ['transform', 'modal_dfc'].includes(c.y) ? c.f[0].o : c.o) || ''; if (/can be your commander/i.test(o)) return true; if (!/Legendary/.test(t)) return false; if (/Creature/.test(t)) return true; const p = c.f ? c.f[0].p : c.p; return /Vehicle|Spacecraft/.test(t) && p !== undefined; };
+const background = c => /Background/.test(c.t);
+module.exports = { cards, tags, at, byName, full, front, canLead, background, leads: cards.map((c, i) => i).filter(i => canLead(cards[i])) };

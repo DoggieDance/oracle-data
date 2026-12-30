@@ -1,0 +1,36 @@
+// Renews the data behind the deck suggestions.  node suggest/build.mjs [--force]      --age: only say how old the data is, and fail once it hasn't been renewed for three weeks
+// Reads three things: Scryfall's free download of all cards, its free download of the community's card tags, and the app's own page (for its shelves). model.json and notes.txt lie next to this file.
+// Writes public/suggest/index.json { v, date, cards, leads } and public/suggest/<v>/ (cards.bin, model.json, names.txt, s/000.bin to s/127.bin). The version before stays, for pages that are still open.
+// Runs once a week, and the day after a new commander appears. If anything looks wrong it stops with an error and the published data stays as it is.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib';
+import { spawn } from 'node:child_process'; import { createHash } from 'node:crypto'; import { createRequire } from 'node:module'; import { Readable } from 'node:stream'; import { pipeline } from 'node:stream/promises'; import { fileURLToPath } from 'node:url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), CACHE = path.join(HERE, 'cache'), DATA = path.join(HERE, 'out', 'data'), PUB = process.env.SUGGEST_OUT || path.join(HERE, '..', 'public', 'suggest');
+const APP = process.env.APP_PAGE || 'https://doggiedance.github.io/ORACLE/', DAYS = 7, UA = { 'User-Agent': 'ORACLE-data/1.0 (personal deck builder)', Accept: 'application/json;q=0.9,*/*;q=0.8' };
+const log = (...a) => console.log(`[${new Date().toISOString().slice(0, 19).replace('T', ' ')}]`, ...a), stop = m => { throw new Error('suggestions: ' + m); };
+const run = (file, ...args) => new Promise((ok, no) => { const p = spawn(process.execPath, ['--max-old-space-size=3000', path.join(HERE, 'src', file), ...args], { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = ''; p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { err += d; }); p.on('close', c => c ? no(new Error(file + ' ' + args.join(' ') + ': ' + (err || out).slice(-600))) : ok(out.trim())); });
+const get = async (url, what) => { for (let k = 0; ; k++) { try { const r = await fetch(url, { headers: UA }); if (r.ok) return r; if (r.status < 500 && r.status !== 429 || k > 2) stop(what + ' answered ' + r.status); } catch (e) { if (k > 2 || /^suggestions/.test(e.message)) throw e; } await new Promise(z => setTimeout(z, 5000 * (k + 1))); } };
+const bulk = async type => { if (process.env.KEEP && fs.existsSync(path.join(CACHE, type + '.jsonl'))) return log(type, 'from the last time'); const meta = await (await get('https://api.scryfall.com/bulk-data/' + type, type)).json(); if (!meta.jsonl_download_uri) stop('no download for ' + type); const r = await get(meta.jsonl_download_uri, type), f = path.join(CACHE, type + '.jsonl'); fs.rmSync(f, { force: true }); await pipeline(Readable.fromWeb(r.body), zlib.createGunzip(), fs.createWriteStream(f)); log(type, (fs.statSync(f).size / 1e6).toFixed(0) + ' MB, of ' + String(meta.updated_at).slice(0, 10)); };
+
+const old = (() => { try { return JSON.parse(fs.readFileSync(path.join(PUB, 'index.json'), 'utf8')); } catch (e) { return null; } })(), force = process.argv.includes('--force');
+if (process.argv.includes('--age')) { const days = old ? Math.floor((Date.now() - Date.parse(old.date)) / 864e5) : Infinity; log(old ? old.v + ', ' + days + ' days old' : 'no data yet'); process.exit(days > 21 ? 1 : 0); }
+fs.mkdirSync(CACHE, { recursive: true }); fs.rmSync(DATA, { recursive: true, force: true });
+await bulk('oracle-cards'); await bulk('oracle-tags'); await run('cards.mjs');
+const B = createRequire(import.meta.url)('./src/base.cjs'), now = { cards: B.cards.length, leads: B.leads.length }; log(now.cards, 'cards,', now.leads, 'commanders; published:', old ? old.v + ', ' + old.cards + ' cards, ' + old.leads + ' commanders' : 'nothing yet');
+if (now.cards < 30000 || now.leads < 3600 || (old && old.leads && now.leads < old.leads * .98)) stop('too few cards or commanders, so the download is not complete');
+if (old && old.date && !force && now.leads <= old.leads && Date.now() - Date.parse(old.date) < DAYS * 864e5) { log('nothing new, and the data is less than ' + DAYS + ' days old'); process.exit(0); }
+
+// the app's own script, for its shelves
+const page = /^https?:/.test(APP) ? await (await get(APP, 'the app')).text() : fs.readFileSync(APP, 'utf8'); let app = ''; for (const m of page.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) if (m[1].includes('function buildEngineModel') && m[1].length > app.length) app = m[1];
+if (!app) stop('the app\'s page has no engine in it'); fs.writeFileSync(path.join(CACHE, 'engine-app.js'), app); log('the app\'s shelves:', (app.match(/build: '(v[\d.]+)'/) || [])[1]);
+log((await run('facts.cjs', 'cards')).split('\n').pop().slice(0, 160)); const parts = Math.max(2, Math.min(8, os.cpus().length)); await Promise.all(Array.from({ length: parts }, (_, p) => run('facts.cjs', 'shelves', String(p), String(parts))));
+
+// does it work? The same engine as in the app, with the new data
+const { makeSuggester, shelfFile } = createRequire(import.meta.url)('./src/suggest.js'), ab = f => { const b = fs.readFileSync(f); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, files = fs.readdirSync(path.join(DATA, 's')); if (files.length !== 128) stop(files.length + ' shelf files instead of 128');
+const E = makeSuggester(ab(path.join(DATA, 'cards.bin')), JSON.parse(fs.readFileSync(path.join(DATA, 'model.json'), 'utf8'))); let noted = 0, bare = 0; const NOTES = createRequire(import.meta.url)('./src/notes.cjs').notes; if (Object.keys(NOTES).length < 3500) stop('only ' + Object.keys(NOTES).length + ' of the notes fit a card'); const tries = B.leads.filter((L, k) => k % 37 === 0);
+for (const L of tries) { const c = B.cards[L], i = E.find(c.id), sh = E.readShelves(ab(path.join(DATA, 's', shelfFile(c.id) + '.bin')), c.id); if (i < 0 || !sh) stop('no shelves for ' + c.n); if (sh.notes) noted++; else if (NOTES[L]) stop('the note on ' + c.n + ' is missing'); /* a new commander has none, and that is fine */ if (!sh.length) bare++; const r = E.suggest(i, [], sh, 60), all = r.staples.concat(r.cards); if (r.cards.length < 40) stop('only ' + r.cards.length + ' cards for ' + c.n); if (all.some(x => x.i === i || E.ci[x.i] & ~E.ci[i])) stop('a card in the wrong colors for ' + c.n); }
+if (bare > tries.length * .2) stop('no shelves for ' + bare + ' of ' + tries.length);
+
+const h = createHash('sha1'); for (const f of ['cards.bin', 'model.json', 'names.txt', ...files.map(f => 's/' + f)]) h.update(fs.readFileSync(path.join(DATA, f))); const date = new Date().toISOString().slice(0, 10), v = date + '-' + h.digest('hex').slice(0, 8);
+fs.mkdirSync(PUB, { recursive: true }); fs.cpSync(DATA, path.join(PUB, v), { recursive: true }); fs.writeFileSync(path.join(PUB, 'index.new'), JSON.stringify({ v, date, ...now })); fs.renameSync(path.join(PUB, 'index.new'), path.join(PUB, 'index.json')); // never half an index
+for (const d of fs.readdirSync(PUB, { withFileTypes: true })) if (d.isDirectory() && d.name !== v && !(old && d.name === old.v)) fs.rmSync(path.join(PUB, d.name), { recursive: true });
+log('done:', v, '| tried', tries.length, 'commanders,', noted, 'with notes');

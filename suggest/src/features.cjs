@@ -1,0 +1,10 @@
+// What is known about each card, as short words: t: community tag (with the broader tags above it), y: card type, s: subtype, m: a token it makes, k: keyword.
+// Used by the learning step and by the nightly file alike, so both always see the same.
+const TRIVIA = /^cycle-|^deprecated|^un-|alliteration|unique-|english-word|storyline|-in-cards|meme|face-commander|^cr-|rhym|colorshift|functional-reprint|name$|^name|namesake|flavor|errata|legend$|anagram|fun-ruling|punny|set-s-mechanic|set-mechanic|untracked|unnoted|cheaper-than|more-expensive|out-of-color|offcolor|design|draft|playtest|acorn|sticker|attraction|contraption|color-pie|old-|template|wording|typo|reminder-counter|aesthetic|intervening-if|reflexive|delayed-trigger|self-replacement|enters-in-company|dnd|gunk|^dfc|commander-legends|precon|multiple-targets|rules/;
+module.exports = function (cards, tags) {
+  const byId = new Map(tags.map(t => [t.id, t])), anc = new Map(), up = t => { let o = anc.get(t.id); if (o) return o; o = new Set([t.s]); anc.set(t.id, o); (t.up || []).forEach(i => { const p = byId.get(i); if (p) up(p).forEach(x => o.add(x)); }); return o; }; const F = cards.map(() => new Set());
+  tags.forEach(t => { const u = [...up(t)].filter(x => !TRIVIA.test(x)); t.c.forEach(k => u.forEach(x => F[k[0]].add('t:' + x))); });
+  const subs = new Set(); cards.forEach((c, i) => { c.t.split('//').forEach(f => { const [l, r] = f.split('—'); l.trim().split(/\s+/).forEach(x => x && F[i].add('y:' + x)); if (r && !/Planeswalker/.test(l)) r.trim().split(/\s+/).forEach(x => { if (x && x !== 'of' && x !== 'the') F[i].add('s:' + x); subs.add(x); }); }); c.k.forEach(k => F[i].add('k:' + k.toLowerCase())); });
+  cards.forEach((c, i) => { const o = (c.o || '').replace(/\([^)]*\)/g, ''); for (const m of o.matchAll(/creates? ([^.]{0,160}?) tokens?\b/gi)) for (const w of m[1].split(/[^A-Za-z'’-]+/)) if (subs.has(w) && w[0] === w[0].toUpperCase()) F[i].add('m:' + w); if (/changeling/i.test(o)) F[i].add('s:*'); });
+  return F;
+};

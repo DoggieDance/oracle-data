@@ -1,0 +1,2 @@
+// notes.txt by card number. A wish whose tag no longer exists is simply never answered.
+const fs = require('fs'), path = require('path'), { cards } = require('./base.cjs'); const by = new Map(cards.map((c, i) => [c.id.replace(/-/g, '').slice(0, 12), i])), notes = {}; for (const l of fs.readFileSync(path.join(__dirname, '..', 'notes.txt'), 'utf8').split(/\r?\n/)) { const m = /^([0-9a-f]{12}) [^:]*: (.*)$/.exec(l); if (m && by.has(m[1])) notes[by.get(m[1])] = m[2].split(', ').filter(Boolean); } module.exports = { notes };
