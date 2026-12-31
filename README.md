@@ -19,8 +19,8 @@ prices/movers.json         biggest 7-day drops/climbs, singles and sealed, noise
 ck/<first 2 hex of Scryfall id>.json   { d, p: { id: { n|f|e: [sell, buys at, wanted, in stock, url] } } }   Card Kingdom, cents
 scan/meta.json             { file, size, date, count }   which scanner file is current
 scan/cards-<date>-<hash>.bin  a 128-number fingerprint of every paper card look, for the camera scanner
-suggest/index.json         { v, date, cards, leads }   which suggestion data is current
-suggest/<v>/               cards.bin, model.json, names.txt, s/000–127.bin: what the deck suggestions know about cards and commanders
+suggest/index.json         { v, date, form, cards, leads }   which suggestion data is current
+suggest/<v>/               cards.bin, model.json, names.txt, flow.json, picks.json, s/000–127.bin: what the deck suggestions know about cards and commanders
 ```
 
 `pid` is the TCGplayer product id, which Scryfall exposes as `card.tcgplayer_id`. History has daily points for the last 90 days and one point per fixed 7-day bucket before that.
@@ -66,6 +66,9 @@ downloads of all cards and of the community's card tags, and the app's own page 
 decks and ratings, `notes.txt` what each commander wants in its deck. New commanders without a note get suggestions too. If a check fails, the published data stays. After three weeks
 without a refresh the job fails (once everything else is published), so that GitHub sends a mail.
 `src/suggest.js` is the engine itself: ORACLE's `build.py` puts this very file into the app, so the job checks the new data with what the app runs.
+The same goes for `flow/`, which decides the order of the picks: `econ.js` (what a card adds to a deck, for its mana), `engine.js` (what a deck runs on), `words.js` (how that is said) and `pick.js` (the order).
+`flow/read.js` only runs here: it turns every card's text into abilities with numbers, for `flow.json`. `flow/blend.json` is what was learned from blind ratings. The known loops come from the app's `combos-min.json`.
+Raise `FORM` in `build.mjs` when the files of a version change: the next run then renews them, however fresh they are.
 
 ## Card scanner (`scan/`)
 
