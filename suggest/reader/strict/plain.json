@@ -1,0 +1,15 @@
+{
+ "when ~ enters, draw cards equal to the number of zombies you control or the number of zombie cards in your graveyard, whichever is greater": {
+  "near": "zombie cards in your graveyard are not counted",
+  "line": "When ~ enters, draw a card for each Zombie you control."
+ },
+ "you may cast target instant or sorcery card from an opponent's graveyard without paying its mana cost. if that spell would be put into their graveyard, exile it instead": "You may cast target instant or sorcery card from an opponent's graveyard without paying its mana cost. If that spell would be put into a graveyard, exile it instead.",
+ "search your library for a [basic land] card, [reveal it,] put it into your hand, then shuffle": "Search your library for a basic land card, reveal it, put it into your hand, then shuffle.",
+ "whenever ~ deals combat damage to a player, if there are cards exiled with it, you may play one of them without paying its mana cost": "Whenever ~ deals combat damage to a player, you may play a card exiled with ~ without paying its mana cost.",
+ "whenever ~ attacks, you get {e}{e}, then you may pay eight {e}. if you pay, untap all creatures you control, and after this phase, there is an additional combat phase": "Whenever ~ attacks, you get {E}{E}. You may pay {E}{E}{E}{E}{E}{E}{E}{E}. If you do, untap all creatures you control, and after this phase, there is an additional combat phase.",
+ "-5: destroy all other permanents except for lands and tokens": "−5: Destroy all other nonland, nontoken permanents.",
+ "{2}, {t}: draw a card, then you may put a land card from your hand onto the battlefield. ~'s owner draws a card, then that player may put a land card from their hand onto the battlefield": {
+  "near": "the card's owner (when somebody else has it) gets nothing",
+  "line": "{2}, {T}: Draw a card. You may put a land card from your hand onto the battlefield."
+ }
+}

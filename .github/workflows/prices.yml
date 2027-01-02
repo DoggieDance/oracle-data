@@ -23,7 +23,7 @@ concurrency:
 jobs:
   prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 110
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -49,7 +49,7 @@ jobs:
           node scan/build.mjs
       - name: Data for the deck suggestions
         continue-on-error: true     # keeps the published data
-        timeout-minutes: 10
+        timeout-minutes: 60     # about 46 minutes of computing, shared by the cores there are
         run: node suggest/build.mjs
       - name: Archive the raw day (Release asset — kept forever, outside git)
         run: |
